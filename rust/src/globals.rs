@@ -42,19 +42,19 @@ pub struct FikaReleaseLists;
 impl FikaReleaseLists {
     const FIKA_CORE_RELEASE: FikaRelease = FikaRelease::new(
         "Fika.Release",
-        "https://api.github.com/repos/project-fika/Fika-Plugin/releases/latest",
+        "https://api.github.com/repos/project-fika/Fika-Plugin/releases?per_page=25",
     );
     const FIKA_HEADLESS_RELEASE: FikaRelease = FikaRelease::new(
         "Fika.Headless",
-        "https://api.github.com/repos/project-fika/Fika-Headless/releases/latest",
+        "https://api.github.com/repos/project-fika/Fika-Headless/releases?per_page=25",
     );
     const FIKA_SERVER_RELEASE: FikaRelease = FikaRelease::new(
         "Fika.Server",
-        "https://api.github.com/repos/project-fika/Fika-Server-CSharp/releases/latest",
+        "https://api.github.com/repos/project-fika/Fika-Server-CSharp/releases?per_page=25",
     );
     const FIKA_HEADLESS_MANAGER_RELEASE: FikaRelease = FikaRelease::new(
         "Fika.Headless.Manager",
-        "https://api.github.com/repos/project-fika/Fika-Headless-Manager/releases/latest",
+        "https://api.github.com/repos/project-fika/Fika-Headless-Manager/releases?per_page=25",
     );
 
     pub const STANDARD_FIKA: &'static [FikaRelease] =

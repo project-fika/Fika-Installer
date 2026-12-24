@@ -446,11 +446,22 @@ impl FileUtils {
         }
     }
 
-    /// Creates a directory symbolic link at `to_path` pointing to `from_path`.
-    pub fn create_folder_symlink(from_path: &Path, to_path: &Path) -> bool {
+    /// Creates a real directory at `to_dir` and symlinks every immediate child of `from_dir`
+    /// into it, except entries whose names match `excluded_names` (case-insensitive).
+    /// On Windows without admin/Developer Mode, batches all symlinks into a single UAC prompt.
+    pub fn symlink_children_except(
+        from_dir: &Path,
+        to_dir: &Path,
+        excluded_names: &[&str],
+    ) -> bool {
+        if let Err(err) = fs::create_dir_all(to_dir) {
+            Logger::error(&err.to_string());
+            return false;
+        }
+
         #[cfg(unix)]
         {
-            return Self::create_folder_symlink_elevated(from_path, to_path);
+            return Self::symlink_children_except_elevated(from_dir, to_dir, excluded_names);
         }
 
         #[cfg(windows)]
@@ -459,14 +470,53 @@ impl FileUtils {
             use crate::utils::sec_utils::SecUtils;
 
             if SecUtils::is_run_as_admin() {
-                return Self::create_folder_symlink_elevated(from_path, to_path);
+                return Self::symlink_children_except_elevated(from_dir, to_dir, excluded_names);
             }
 
-            // Also works un-elevated on Windows when Developer Mode is enabled; try directly first.
-            if let Some(parent) = to_path.parent() {
-                let _ = fs::create_dir_all(parent);
+            // Try directly first (works un-elevated when Developer Mode is enabled).
+            let entries = match fs::read_dir(from_dir) {
+                Ok(e) => e,
+                Err(err) => {
+                    Logger::error(&err.to_string());
+                    return false;
+                }
+            };
+
+            let mut needs_elevation = false;
+            for entry_res in entries {
+                let entry = match entry_res {
+                    Ok(e) => e,
+                    Err(err) => {
+                        Logger::error(&err.to_string());
+                        return false;
+                    }
+                };
+                let name = entry.file_name();
+                let name_str = name.to_string_lossy();
+                if excluded_names
+                    .iter()
+                    .any(|ex| name_str.eq_ignore_ascii_case(ex))
+                {
+                    continue;
+                }
+                let src = entry.path();
+                let dst = to_dir.join(&name);
+                if fs::symlink_metadata(&dst).is_ok() {
+                    continue;
+                }
+
+                let res = if src.is_dir() {
+                    std::os::windows::fs::symlink_dir(&src, &dst)
+                } else {
+                    std::os::windows::fs::symlink_file(&src, &dst)
+                };
+                if res.is_err() {
+                    needs_elevation = true;
+                    break;
+                }
             }
-            if std::os::windows::fs::symlink_dir(from_path, to_path).is_ok() {
+
+            if !needs_elevation {
                 return true;
             }
 
@@ -475,11 +525,18 @@ impl FileUtils {
                 return false;
             };
 
-            let args = format!(
-                "create-symlink \"{}\" \"{}\"",
-                from_path.display(),
-                to_path.display()
+            let mut args = format!(
+                "create-symlink-dir-contents \"{}\" \"{}\"",
+                from_dir.display(),
+                to_dir.display()
             );
+            for ex in excluded_names {
+                args.push(' ');
+                args.push('"');
+                args.push_str(ex);
+                args.push('"');
+            }
+
             let Some(exit_code) =
                 ProcUtils::execute(&exe_path, &args, ProcessWindowStyle::Minimized, true)
             else {
@@ -491,6 +548,57 @@ impl FileUtils {
         }
     }
 
+    pub fn symlink_children_except_elevated(
+        from_dir: &Path,
+        to_dir: &Path,
+        excluded_names: &[&str],
+    ) -> bool {
+        if let Err(err) = fs::create_dir_all(to_dir) {
+            Logger::error(&err.to_string());
+            return false;
+        }
+
+        let entries = match fs::read_dir(from_dir) {
+            Ok(e) => e,
+            Err(err) => {
+                Logger::error(&err.to_string());
+                return false;
+            }
+        };
+
+        for entry_res in entries {
+            let entry = match entry_res {
+                Ok(e) => e,
+                Err(err) => {
+                    Logger::error(&err.to_string());
+                    return false;
+                }
+            };
+
+            let name = entry.file_name();
+            let name_str = name.to_string_lossy();
+            if excluded_names
+                .iter()
+                .any(|ex| name_str.eq_ignore_ascii_case(ex))
+            {
+                continue;
+            }
+
+            let src = entry.path();
+            let dst = to_dir.join(&name);
+            if fs::symlink_metadata(&dst).is_ok() {
+                continue;
+            }
+
+            if !Self::create_folder_symlink_elevated(&src, &dst) {
+                return false;
+            }
+        }
+
+        true
+    }
+
+    /// Creates a symbolic link at `to_path` pointing to `from_path` (auto-detecting directory vs file).
     pub fn create_folder_symlink_elevated(from_path: &Path, to_path: &Path) -> bool {
         if let Some(parent) = to_path.parent()
             && !parent.as_os_str().is_empty()
@@ -501,7 +609,11 @@ impl FileUtils {
         }
 
         #[cfg(windows)]
-        let res = std::os::windows::fs::symlink_dir(from_path, to_path);
+        let res = if from_path.is_dir() {
+            std::os::windows::fs::symlink_dir(from_path, to_path)
+        } else {
+            std::os::windows::fs::symlink_file(from_path, to_path)
+        };
 
         #[cfg(unix)]
         let res = std::os::unix::fs::symlink(from_path, to_path);

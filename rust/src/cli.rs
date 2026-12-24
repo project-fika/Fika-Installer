@@ -188,6 +188,23 @@ impl Cli {
                 }
             }
 
+            "create-symlink-dir-contents" => {
+                if args.len() < 3 {
+                    Self::print_help(Some(
+                        "create-symlink-dir-contents command requires fromDir and toDir arguments.",
+                    ));
+                }
+
+                let excludes: Vec<&str> = args[3..].iter().map(String::as_str).collect();
+                if !FileUtils::symlink_children_except_elevated(
+                    Path::new(&args[1]),
+                    Path::new(&args[2]),
+                    &excludes,
+                ) {
+                    std::process::exit(1);
+                }
+            }
+
             "help" | "--help" | "-h" => {
                 Self::print_help(None);
             }

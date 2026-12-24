@@ -34,30 +34,26 @@ impl FikaInstaller {
     }
 
     pub fn install_release(&self, fika_release: &FikaRelease) -> bool {
-        let Some(github_release) = GitHub::get_release_from_url(fika_release.url) else {
-            Logger::error_confirm("Failed to retrieve release from Github.", true);
+        let Some(github_releases) = GitHub::get_releases_from_url(fika_release.url) else {
+            Logger::error_confirm("Failed to retrieve releases from Github.", true);
             return false;
         };
 
-        let compatible_eft_version = self.get_compatible_eft_version_from_release(&github_release);
         let current_eft_version = self.get_eft_version();
 
-        if let (Some(compat), Some(current)) =
-            (compatible_eft_version.as_deref(), current_eft_version.as_deref())
-            && !compat.is_empty()
-            && !current.is_empty()
-            && compat != current
+        let github_release = match self
+            .select_compatible_release(&github_releases, current_eft_version.as_deref())
         {
-            Logger::error(&format!(
-                "{} is not compatible with your Escape From Tarkov version.",
-                github_release.name
-            ));
-            Logger::error(&format!("Your version:         {current}"));
-            Logger::error_confirm(&format!("Compatible version:   {compat}"), true);
-            return false;
-        }
+            Ok(release) => release,
+            Err(err) => {
+                Logger::error_confirm(&err, true);
+                return false;
+            }
+        };
 
-        let Some(asset) = Self::select_release_asset(&github_release, fika_release.name, cfg!(unix))
+        Logger::log(&format!("Selected release: {}", github_release.name));
+
+        let Some(asset) = Self::select_release_asset(github_release, fika_release.name, cfg!(unix))
         else {
             Logger::error_confirm("Failed to retrieve asset from release.", true);
             return false;
@@ -78,6 +74,53 @@ impl FikaInstaller {
         }
 
         true
+    }
+
+    pub fn select_compatible_release<'a>(
+        &self,
+        releases: &'a [GitHubRelease],
+        current_eft_version: Option<&str>,
+    ) -> Result<&'a GitHubRelease, String> {
+        let candidates: Vec<&GitHubRelease> = releases.iter().filter(|r| !r.draft).collect();
+        if candidates.is_empty() {
+            return Err("No releases found on GitHub.".to_string());
+        }
+
+        let any_specifies_eft_version = candidates
+            .iter()
+            .any(|r| self.get_compatible_eft_version_from_release(r).is_some());
+
+        if let Some(current) = current_eft_version.filter(|v| !v.is_empty())
+            && any_specifies_eft_version
+        {
+            if let Some(stable_match) = candidates.iter().copied().find(|r| {
+                !r.prerelease
+                    && self
+                        .get_compatible_eft_version_from_release(r)
+                        .as_deref()
+                        == Some(current)
+            }) {
+                return Ok(stable_match);
+            }
+
+            if let Some(any_match) = candidates.iter().copied().find(|r| {
+                self.get_compatible_eft_version_from_release(r).as_deref() == Some(current)
+            }) {
+                return Ok(any_match);
+            }
+
+            return Err(format!(
+                "No compatible release found in the latest {} releases for Escape From Tarkov version {current}.",
+                releases.len()
+            ));
+        }
+
+        // Fall back to newest non-draft stable release (or newest non-draft if all are prereleases).
+        if let Some(stable) = candidates.iter().copied().find(|r| !r.prerelease) {
+            return Ok(stable);
+        }
+
+        Ok(candidates[0])
     }
 
     fn normalize_asset_tokens(name: &str) -> String {
@@ -270,6 +313,8 @@ mod tests {
             name: "Fika v2.0.0".to_string(),
             tag_name: "v2.0.0".to_string(),
             body: "## Notes\nCompatible with EFT 0.16.1.3.35392\nEnjoy!".to_string(),
+            draft: false,
+            prerelease: false,
             assets: vec![],
         };
         assert_eq!(
@@ -279,11 +324,84 @@ mod tests {
     }
 
     #[test]
+    fn selects_matching_eft_version_release_from_list() {
+        let installer = FikaInstaller::new(Path::new("."));
+        let releases = vec![
+            GitHubRelease {
+                name: "Fika v3.0.0-draft".to_string(),
+                tag_name: "v3.0.0-draft".to_string(),
+                body: "Compatible with EFT 0.16.1.3.35392".to_string(),
+                draft: true,
+                prerelease: false,
+                assets: vec![],
+            },
+            GitHubRelease {
+                name: "Fika v2.5.0".to_string(),
+                tag_name: "v2.5.0".to_string(),
+                body: "Compatible with EFT 0.16.9.0.40000".to_string(),
+                draft: false,
+                prerelease: false,
+                assets: vec![],
+            },
+            GitHubRelease {
+                name: "Fika v2.0.0".to_string(),
+                tag_name: "v2.0.0".to_string(),
+                body: "Compatible with EFT 0.16.1.3.35392".to_string(),
+                draft: false,
+                prerelease: false,
+                assets: vec![],
+            },
+        ];
+
+        // Matches older release for the user's EFT version, skipping draft and newer release.
+        let picked = installer
+            .select_compatible_release(&releases, Some("0.16.1.3.35392"))
+            .expect("should match v2.0.0");
+        assert_eq!(picked.name, "Fika v2.0.0");
+
+        // Returns error when no release matches the installed EFT version.
+        assert!(
+            installer
+                .select_compatible_release(&releases, Some("0.15.0.0.10000"))
+                .is_err()
+        );
+
+        // Falls back to newest non-draft release when no releases declare EFT compatibility.
+        let tools = vec![
+            GitHubRelease {
+                name: "Manager v1.5.1".to_string(),
+                tag_name: "1.5.1".to_string(),
+                body: "Bug fixes".to_string(),
+                draft: false,
+                prerelease: false,
+                assets: vec![],
+            },
+            GitHubRelease {
+                name: "Manager v1.5.0".to_string(),
+                tag_name: "1.5.0".to_string(),
+                body: "Initial".to_string(),
+                draft: false,
+                prerelease: false,
+                assets: vec![],
+            },
+        ];
+        assert_eq!(
+            installer
+                .select_compatible_release(&tools, Some("0.16.1.3.35392"))
+                .unwrap()
+                .name,
+            "Manager v1.5.1"
+        );
+    }
+
+    #[test]
     fn selects_linux_tar_gz_or_fallback_zip_appropriately() {
         let manager_release = GitHubRelease {
             name: "Fika Headless Manager 1.5.1".to_string(),
             tag_name: "1.5.1".to_string(),
             body: String::new(),
+            draft: false,
+            prerelease: false,
             assets: vec![
                 GitHubAsset {
                     name: "Fika Headless Manager 1.5.1-linux-x64.tar.gz".to_string(),
@@ -314,6 +432,8 @@ mod tests {
             name: "Fika Server 1.2.3".to_string(),
             tag_name: "1.2.3".to_string(),
             body: String::new(),
+            draft: false,
+            prerelease: false,
             assets: vec![GitHubAsset {
                 name: "Fika.Server.Release.1.2.3.zip".to_string(),
                 browser_download_url: "https://example.com/server.zip".to_string(),

@@ -5,17 +5,24 @@ use crate::utils::http_utils;
 pub struct GitHub;
 
 impl GitHub {
-    pub fn get_release_from_url(url: &str) -> Option<GitHubRelease> {
-        match Self::get_http_content(url) {
-            Ok(release_json) => match serde_json::from_str::<GitHubRelease>(&release_json) {
-                Ok(release) => Some(release),
-                Err(err) => {
-                    Logger::error(&err.to_string());
-                    None
-                }
-            },
+    pub fn get_releases_from_url(url: &str) -> Option<Vec<GitHubRelease>> {
+        let json = match Self::get_http_content(url) {
+            Ok(body) => body,
             Err(err) => {
                 Logger::error(&err);
+                return None;
+            }
+        };
+
+        if let Ok(releases) = serde_json::from_str::<Vec<GitHubRelease>>(&json) {
+            return Some(releases);
+        }
+
+        // Fall back to single release object if a `/releases/latest` URL is ever passed.
+        match serde_json::from_str::<GitHubRelease>(&json) {
+            Ok(release) => Some(vec![release]),
+            Err(err) => {
+                Logger::error(&err.to_string());
                 None
             }
         }

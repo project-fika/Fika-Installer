@@ -14,6 +14,12 @@ pub struct GitHubRelease {
     #[serde(rename = "body", default)]
     pub body: String,
 
+    #[serde(rename = "draft", default)]
+    pub draft: bool,
+
+    #[serde(rename = "prerelease", default)]
+    pub prerelease: bool,
+
     #[serde(rename = "assets", default)]
     pub assets: Vec<GitHubAsset>,
 }

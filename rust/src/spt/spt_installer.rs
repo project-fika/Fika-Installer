@@ -45,14 +45,35 @@ impl SptInstaller {
             let escape_from_tarkov_data_path = self.spt_dir.join(eft_data_folder_name);
             let escape_from_tarkov_data_fika_path = install_dir.join(eft_data_folder_name);
 
-            Logger::log("Creating symlink...");
+            Logger::log("Creating symlinks for EscapeFromTarkov_Data...");
 
-            if !FileUtils::create_folder_symlink(
+            // Symlink contents of EscapeFromTarkov_Data except Managed/, which is hard-copied
+            // to avoid issues with headless-on-same-PC setups (SPT 4.1 and earlier).
+            if !FileUtils::symlink_children_except(
                 &escape_from_tarkov_data_path,
                 &escape_from_tarkov_data_fika_path,
+                &["Managed"],
             ) {
-                Logger::error_confirm("An error occurred when creating the symlink.", true);
+                Logger::error_confirm("An error occurred when creating symlinks.", true);
                 return false;
+            }
+
+            let managed_src = escape_from_tarkov_data_path.join("Managed");
+            if managed_src.is_dir() {
+                let managed_dst = escape_from_tarkov_data_fika_path.join("Managed");
+                Logger::log("Copying EscapeFromTarkov_Data/Managed...");
+                if !FileUtils::copy_folder(
+                    &managed_src,
+                    &managed_dst,
+                    &[],
+                    Logger::is_interactive(),
+                ) {
+                    Logger::error_confirm(
+                        "An error occurred when copying EscapeFromTarkov_Data/Managed.",
+                        true,
+                    );
+                    return false;
+                }
             }
         }
 
