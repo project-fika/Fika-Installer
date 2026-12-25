@@ -40,6 +40,13 @@ impl FikaInstaller {
         };
 
         let current_eft_version = self.get_eft_version();
+        match current_eft_version.as_deref() {
+            Some(ver) => Logger::log(&format!("Detected EFT version: {ver}")),
+            None => Logger::warning(&format!(
+                "Could not read EFT version from {}.",
+                self.install_dir.join(EftConstants::GAME_EXE_NAME).display()
+            )),
+        }
 
         let github_release = match self
             .select_compatible_release(&github_releases, current_eft_version.as_deref())
@@ -51,7 +58,10 @@ impl FikaInstaller {
             }
         };
 
-        Logger::log(&format!("Selected release: {}", github_release.name));
+        Logger::log(&format!(
+            "Selected {} release: {}",
+            fika_release.name, github_release.name
+        ));
 
         let Some(asset) = Self::select_release_asset(github_release, fika_release.name, cfg!(unix))
         else {
@@ -93,9 +103,14 @@ impl FikaInstaller {
         let newest_has_eft_version =
             self.get_compatible_eft_version_from_release(candidates[0]).is_some();
 
-        if let Some(current) = current_eft_version.filter(|v| !v.is_empty())
-            && newest_has_eft_version
-        {
+        if newest_has_eft_version {
+            let Some(current) = current_eft_version.filter(|v| !v.is_empty()) else {
+                return Err(format!(
+                    "Could not determine Escape From Tarkov version from {}. Refusing to install the latest release blindly.",
+                    EftConstants::GAME_EXE_NAME
+                ));
+            };
+
             if let Some(stable_match) = candidates.iter().copied().find(|r| {
                 !r.prerelease
                     && self
@@ -367,6 +382,8 @@ mod tests {
                 .select_compatible_release(&releases, Some("0.15.0.0.10000"))
                 .is_err()
         );
+        // Must refuse to silently pick latest when EFT version couldn't be determined.
+        assert!(installer.select_compatible_release(&releases, None).is_err());
 
         // Repos without EFT tags (e.g. Fika-Headless-Manager) fall back to newest non-draft release.
         let tools = vec![
