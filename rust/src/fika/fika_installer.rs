@@ -86,12 +86,15 @@ impl FikaInstaller {
             return Err("No releases found on GitHub.".to_string());
         }
 
-        let any_specifies_eft_version = candidates
-            .iter()
-            .any(|r| self.get_compatible_eft_version_from_release(r).is_some());
+        // Enforce EFT-version matching when the repo's newest non-draft release advertises
+        // `Compatible with EFT <version>` (Fika-Plugin, Fika-Server-CSharp, Fika-Headless).
+        // Companion tools without EFT version tags (e.g. Fika-Headless-Manager) fall through
+        // to the newest non-draft release.
+        let newest_has_eft_version =
+            self.get_compatible_eft_version_from_release(candidates[0]).is_some();
 
         if let Some(current) = current_eft_version.filter(|v| !v.is_empty())
-            && any_specifies_eft_version
+            && newest_has_eft_version
         {
             if let Some(stable_match) = candidates.iter().copied().find(|r| {
                 !r.prerelease
@@ -115,7 +118,6 @@ impl FikaInstaller {
             ));
         }
 
-        // Fall back to newest non-draft stable release (or newest non-draft if all are prereleases).
         if let Some(stable) = candidates.iter().copied().find(|r| !r.prerelease) {
             return Ok(stable);
         }
@@ -310,16 +312,17 @@ mod tests {
     fn extracts_compatible_eft_version_from_release_body() {
         let installer = FikaInstaller::new(Path::new("."));
         let release = GitHubRelease {
-            name: "Fika v2.0.0".to_string(),
-            tag_name: "v2.0.0".to_string(),
-            body: "## Notes\nCompatible with EFT 0.16.1.3.35392\nEnjoy!".to_string(),
+            name: "Fika Headless 1.5.4".to_string(),
+            tag_name: "v1.5.4".to_string(),
+            body: "Compatible with EFT 0.16.9.40743\nCleaned up references\nRemoved custom GC"
+                .to_string(),
             draft: false,
             prerelease: false,
             assets: vec![],
         };
         assert_eq!(
             installer.get_compatible_eft_version_from_release(&release),
-            Some("0.16.1.3.35392".to_string())
+            Some("0.16.9.40743".to_string())
         );
     }
 
@@ -328,58 +331,57 @@ mod tests {
         let installer = FikaInstaller::new(Path::new("."));
         let releases = vec![
             GitHubRelease {
-                name: "Fika v3.0.0-draft".to_string(),
-                tag_name: "v3.0.0-draft".to_string(),
-                body: "Compatible with EFT 0.16.1.3.35392".to_string(),
-                draft: true,
-                prerelease: false,
-                assets: vec![],
-            },
-            GitHubRelease {
-                name: "Fika v2.5.0".to_string(),
-                tag_name: "v2.5.0".to_string(),
-                body: "Compatible with EFT 0.16.9.0.40000".to_string(),
+                name: "Fika Headless 2.0.0".to_string(),
+                tag_name: "v2.0.0".to_string(),
+                body: "# Compatible with EFT 1.3.5.48982\n- Updated to SPT 5.0.0".to_string(),
                 draft: false,
                 prerelease: false,
                 assets: vec![],
             },
             GitHubRelease {
-                name: "Fika v2.0.0".to_string(),
-                tag_name: "v2.0.0".to_string(),
-                body: "Compatible with EFT 0.16.1.3.35392".to_string(),
+                name: "Fika Headless 1.5.4".to_string(),
+                tag_name: "v1.5.4".to_string(),
+                body: "Compatible with EFT 0.16.9.40743\nCleaned up references".to_string(),
                 draft: false,
                 prerelease: false,
                 assets: vec![],
             },
         ];
 
-        // Matches older release for the user's EFT version, skipping draft and newer release.
-        let picked = installer
-            .select_compatible_release(&releases, Some("0.16.1.3.35392"))
-            .expect("should match v2.0.0");
-        assert_eq!(picked.name, "Fika v2.0.0");
-
-        // Returns error when no release matches the installed EFT version.
+        assert_eq!(
+            installer
+                .select_compatible_release(&releases, Some("0.16.9.40743"))
+                .unwrap()
+                .name,
+            "Fika Headless 1.5.4"
+        );
+        assert_eq!(
+            installer
+                .select_compatible_release(&releases, Some("1.3.5.48982"))
+                .unwrap()
+                .name,
+            "Fika Headless 2.0.0"
+        );
         assert!(
             installer
                 .select_compatible_release(&releases, Some("0.15.0.0.10000"))
                 .is_err()
         );
 
-        // Falls back to newest non-draft release when no releases declare EFT compatibility.
+        // Repos without EFT tags (e.g. Fika-Headless-Manager) fall back to newest non-draft release.
         let tools = vec![
             GitHubRelease {
-                name: "Manager v1.5.1".to_string(),
-                tag_name: "1.5.1".to_string(),
-                body: "Bug fixes".to_string(),
+                name: "Fika Headless Manager 1.5.1".to_string(),
+                tag_name: "v1.5.1".to_string(),
+                body: String::new(),
                 draft: false,
                 prerelease: false,
                 assets: vec![],
             },
             GitHubRelease {
-                name: "Manager v1.5.0".to_string(),
-                tag_name: "1.5.0".to_string(),
-                body: "Initial".to_string(),
+                name: "Fika Headless Manager 1.5.0".to_string(),
+                tag_name: "v1.5.0".to_string(),
+                body: "- Updated for SPT `4.1.3`".to_string(),
                 draft: false,
                 prerelease: false,
                 assets: vec![],
@@ -387,10 +389,10 @@ mod tests {
         ];
         assert_eq!(
             installer
-                .select_compatible_release(&tools, Some("0.16.1.3.35392"))
+                .select_compatible_release(&tools, Some("0.16.9.40743"))
                 .unwrap()
                 .name,
-            "Manager v1.5.1"
+            "Fika Headless Manager 1.5.1"
         );
     }
 
@@ -427,7 +429,6 @@ mod tests {
                 .expect("windows asset");
         assert_eq!(win_pick.name, "Fika Headless Manager 1.5.1.zip");
 
-        // Platform-agnostic server mod release (.zip only) works on both Linux and Windows
         let server_release = GitHubRelease {
             name: "Fika Server 1.2.3".to_string(),
             tag_name: "1.2.3".to_string(),
