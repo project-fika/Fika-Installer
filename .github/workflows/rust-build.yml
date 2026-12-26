@@ -1,14 +1,9 @@
 name: Build Rust Installer
 
 on:
-  push:
-    branches: [main]
-    tags: ["v*"]
-  pull_request:
-    paths:
-      - "rust/**"
-      - ".github/workflows/rust-build.yml"
   workflow_dispatch:
+  push:
+    tags: ["v*"]
 
 permissions:
   contents: read
