@@ -4,7 +4,7 @@ A cross-platform Rust rewrite of **Fika-Installer** for installing Fika, Fika-Se
 
 ## Features
 
-* Install the latest version of Fika (`Fika.Release` and `Fika.Server`).
+* Selects the latest compatible release for your installed Escape From Tarkov version (checks the latest 25 GitHub releases for `Fika.Release`, `Fika.Server`, and `Fika-Headless`).
 * Install Fika Headless with profile management (create or use an existing headless profile).
 * Full Linux adaptation:
   * Supports native `SPT.Server.Linux` / `SPT.Launcher.Linux` (automatically sets `+x` permissions) as well as Wine/Proton `SPT.Server.exe` setups.
@@ -14,7 +14,8 @@ A cross-platform Rust rewrite of **Fika-Installer** for installing Fika, Fika-Se
 * Update Fika or Fika-Headless.
 * Apply SPT `.delta` HDiffPatch binary patches natively.
 * Verify Escape From Tarkov PE `.exe` version compatibility on both Windows and Linux.
-* Duplicate or symlink (`EscapeFromTarkov_Data`) an SPT installation to save disk space.
+* Duplicate or symlink an SPT installation to save disk space (`EscapeFromTarkov_Data` is created as a real directory with its contents symlinked and `Managed/` hard-copied).
+* Native Windows Firewall COM API integration (`SPT_Runtime\SPT.Server.exe` TCP 6969, `EscapeFromTarkov.exe` UDP 25565), skipping existing rules.
 * Interactive terminal UI and full CLI automation support.
 
 ## Building
@@ -100,8 +101,8 @@ rust/src/
 │   └── pages/               # Install, Update, Uninstall, Browse & Firewall pages
 └── utils/
     ├── con_utils.rs         # Cross-platform terminal control (crossterm)
-    ├── file_utils.rs        # Folder picker, copy, HTTP download, zip extract, symlinks & shortcuts
-    ├── fw_utils.rs          # Windows firewall management (no-op on Linux)
+    ├── file_utils.rs        # Folder picker, copy, HTTP download, archive extract (zip/tar.gz), symlinks & shortcuts
+    ├── fw_utils.rs          # Native Windows Firewall COM API management (no-op on Linux)
     ├── http_utils.rs        # TLS / HTTP agent builders
     ├── json_utils.rs        # JSON & JSONC (comments + trailing commas) serializer/deserializer
     ├── pe_utils.rs          # Cross-platform PE FileVersion parser
