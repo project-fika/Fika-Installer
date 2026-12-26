@@ -85,6 +85,7 @@ jobs:
       - name: Attach assets to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          draft: true
           generate_release_notes: true
           files: |
             release-assets/Fika-Installer-windows-x64.exe
