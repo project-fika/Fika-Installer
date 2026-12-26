@@ -75,7 +75,7 @@ jobs:
       - name: Package release assets
         run: |
           mkdir -p release-assets
-          cp dist/Fika-Installer-windows-x64/Fika-Installer.exe release-assets/Fika-Installer-windows-x64.exe
+          (cd dist/Fika-Installer-windows-x64 && zip -q "${GITHUB_WORKSPACE}/release-assets/Fika-Installer-windows-x64.zip" Fika-Installer.exe)
           chmod +x dist/Fika-Installer-linux-x64/Fika-Installer
           tar -C dist/Fika-Installer-linux-x64 -czf release-assets/Fika-Installer-linux-x64.tar.gz Fika-Installer
 
@@ -87,5 +87,5 @@ jobs:
           draft: true
           generate_release_notes: true
           files: |
-            release-assets/Fika-Installer-windows-x64.exe
+            release-assets/Fika-Installer-windows-x64.zip
             release-assets/Fika-Installer-linux-x64.tar.gz
